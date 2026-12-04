@@ -1681,27 +1681,48 @@ public class Theorem
     /// </remarks>
     private static object ConstructFromModel(Type t, Context context, Model model, Environment environment, object? template)
     {
-        var membersByName = environment.Properties.Keys
+        // Index the bound members by name. Positional records expose their constructor
+        // parameters as public properties whose names match the constructor parameters exactly.
+        // ValueTuple`N is the notable exception: its fields are named Item1..ItemN while its
+        // constructor parameters are named item1..itemN, so a secondary case-insensitive index
+        // (tried only when the ordinal lookup misses) bridges the mismatch. First match wins
+        // per case-insensitive group, so a type with members differing only by case keeps
+        // materializing instead of crashing on a duplicate key.
+        MemberInfo[] membersByName = environment.Properties.Keys
+            .Where(k => k is PropertyInfo or FieldInfo)
+            .Cast<MemberInfo>()
+            .ToArray();
+        Dictionary<string, MemberInfo> byName = membersByName
             .ToDictionary(m => m.Name, StringComparer.Ordinal);
+        Dictionary<string, MemberInfo> byNameIgnoreCase = membersByName
+            .GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        bool TryGetMember(string name, out MemberInfo member) =>
+            byName.TryGetValue(name, out member!) ||
+            byNameIgnoreCase.TryGetValue(name, out member!);
 
         // The primary constructor is the one every parameter of which can be read from the
         // environment; a type may carry others (a copy constructor, a convenience overload), so the
         // longest match is the one that initialises the most members.
         ConstructorInfo ctor = t.GetConstructors()
             .Where(c => c.GetParameters().Length > 0
-                && c.GetParameters().All(p => p.Name is not null && membersByName.ContainsKey(p.Name)))
+                && c.GetParameters().All(p => p.Name is not null && TryGetMember(p.Name!, out _)))
             .OrderByDescending(c => c.GetParameters().Length)
             .FirstOrDefault()
             ?? throw new NotSupportedException(
                 $"Type {t.Name} has no parameterless constructor and no constructor whose parameters "
-                + $"match the theorem environment members ({string.Join(", ", membersByName.Keys)}).");
+                + $"match the theorem environment members ({string.Join(", ", membersByName.Select(m => m.Name))}).");
 
         ParameterInfo[] parameters = ctor.GetParameters();
         var arguments = new object?[parameters.Length];
 
         for (int i = 0; i < parameters.Length; i++)
         {
-            MemberInfo member = membersByName[parameters[i].Name!];
+            MemberInfo member = TryGetMember(parameters[i].Name!, out var found)
+                ? found
+                : throw new NotSupportedException(
+                    $"Constructor parameter {parameters[i].Name} has no matching environment member.");
 
             // Only a collection-valued member reads the destination object, and the instance being
             // built here does not exist yet: the template supplies the length instead, exactly as
