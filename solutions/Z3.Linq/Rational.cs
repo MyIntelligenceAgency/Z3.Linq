@@ -1,6 +1,7 @@
 namespace Z3.Linq;
 
 using System;
+using System.Numerics;
 
 /// <summary>
 /// An exact rational constant, for real-arithmetic constraints that a CLR <see cref="double"/>
@@ -181,6 +182,94 @@ public readonly struct Rational : IEquatable<Rational>
     /// <param name="right">The rational.</param>
     /// <returns>Whether <paramref name="left"/> is at or above <paramref name="right"/>.</returns>
     public static bool operator >=(double left, Rational right) => left >= (double)right;
+
+    // Exact rational arithmetic and comparison (both operands reduced, denominators positive).
+    // These also make the struct composable inside a Where predicate: t.A + t.B ==
+    // Rational.Of(3, 4) does not even compile without them. Inside the DSL the visitor only walks
+    // the tree; the bodies matter solely when the operator is evaluated in plain CLR. Arithmetic
+    // is checked: a product that leaves the long range throws OverflowException rather than
+    // silently wrapping (the contract of the built-in long operators). The constructor re-reduces
+    // and throws DivideByZeroException for a zero divisor. Comparison cross-multiplies in
+    // BigInteger, since both denominators are strictly positive and the products can leave the
+    // long range.
+
+    /// <summary>Adds two rationals exactly.</summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>The reduced sum.</returns>
+    /// <exception cref="OverflowException">The exact sum leaves the 64-bit range.</exception>
+    public static Rational operator +(Rational left, Rational right) =>
+        new(checked(left.Numerator * right.Denominator + right.Numerator * left.Denominator), checked(left.Denominator * right.Denominator));
+
+    /// <summary>Subtracts one rational from another exactly.</summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>The reduced difference.</returns>
+    /// <exception cref="OverflowException">The exact difference leaves the 64-bit range.</exception>
+    public static Rational operator -(Rational left, Rational right) =>
+        new(checked(left.Numerator * right.Denominator - right.Numerator * left.Denominator), checked(left.Denominator * right.Denominator));
+
+    /// <summary>Multiplies two rationals exactly.</summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>The reduced product.</returns>
+    /// <exception cref="OverflowException">The exact product leaves the 64-bit range.</exception>
+    public static Rational operator *(Rational left, Rational right) =>
+        new(checked(left.Numerator * right.Numerator), checked(left.Denominator * right.Denominator));
+
+    /// <summary>Divides one rational by another exactly.</summary>
+    /// <param name="left">The dividend.</param>
+    /// <param name="right">The divisor.</param>
+    /// <returns>The reduced quotient.</returns>
+    /// <exception cref="OverflowException">The exact quotient leaves the 64-bit range.</exception>
+    /// <exception cref="DivideByZeroException"><paramref name="right"/> is zero.</exception>
+    public static Rational operator /(Rational left, Rational right) =>
+        new(checked(left.Numerator * right.Denominator), checked(left.Denominator * right.Numerator));
+
+    /// <summary>Negates a rational.</summary>
+    /// <param name="value">The rational.</param>
+    /// <returns>The negated value, unchanged in magnitude.</returns>
+    public static Rational operator -(Rational value) => new(-value.Numerator, value.Denominator);
+
+    /// <summary>Tests two rationals for equality.</summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>Whether the two are the same value.</returns>
+    public static bool operator ==(Rational left, Rational right) => left.Equals(right);
+
+    /// <summary>Tests two rationals for inequality.</summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>Whether the two differ.</returns>
+    public static bool operator !=(Rational left, Rational right) => !left.Equals(right);
+
+    /// <summary>Tests whether one rational is below another.</summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>Whether <paramref name="left"/> is below <paramref name="right"/>.</returns>
+    public static bool operator <(Rational left, Rational right) =>
+        (BigInteger)left.Numerator * right.Denominator < (BigInteger)right.Numerator * left.Denominator;
+
+    /// <summary>Tests whether one rational is at or below another.</summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>Whether <paramref name="left"/> is at or below <paramref name="right"/>.</returns>
+    public static bool operator <=(Rational left, Rational right) =>
+        (BigInteger)left.Numerator * right.Denominator <= (BigInteger)right.Numerator * left.Denominator;
+
+    /// <summary>Tests whether one rational is above another.</summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>Whether <paramref name="left"/> is above <paramref name="right"/>.</returns>
+    public static bool operator >(Rational left, Rational right) =>
+        (BigInteger)left.Numerator * right.Denominator > (BigInteger)right.Numerator * left.Denominator;
+
+    /// <summary>Tests whether one rational is at or above another.</summary>
+    /// <param name="left">The left operand.</param>
+    /// <param name="right">The right operand.</param>
+    /// <returns>Whether <paramref name="left"/> is at or above <paramref name="right"/>.</returns>
+    public static bool operator >=(Rational left, Rational right) =>
+        (BigInteger)left.Numerator * right.Denominator >= (BigInteger)right.Numerator * left.Denominator;
 
     private static long Gcd(long a, long b)
     {

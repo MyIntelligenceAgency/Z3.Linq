@@ -1071,6 +1071,16 @@ public class Theorem
                 return toReturn;
             }
 
+            // A Rational member is a scalar real, not a complex object. Without this guard the
+            // TypeCode.Object branch below decomposes it into Numerator/Denominator integer
+            // symbols with no Expr of its own, and any constraint over the member crashes with a
+            // NullReferenceException deep inside Microsoft.Z3 (MkGt on a null ArithExpr).
+            if (parameterType == typeof(Rational))
+            {
+                toReturn.Expr = context.MkRealConst(name);
+                return toReturn;
+            }
+
             if (typeCode == TypeCode.Object)
             {
                 return GetEnvironment(context, parameterType, prefix);
@@ -1110,7 +1120,24 @@ public class Theorem
         TypeCode typeCode = Type.GetTypeCode(parameterType);
         if (typeCode == TypeCode.Object)
         {
-            if (IsCollection(parameterType))
+            // A Rational member is a scalar real, not a complex object. Without this guard the
+            // TypeCode.Object fallthrough below decomposes it into Numerator/Denominator integer
+            // symbols with no Expr of its own, and any constraint over the member crashes with a
+            // NullReferenceException deep inside Microsoft.Z3 (MkGt on a null ArithExpr).
+            if (parameterType == typeof(Rational))
+            {
+                // Read it back as the exact fraction, rather than recursing into the
+                // complex-object construction path below, which has no environment members to
+                // work from. completion: an unconstrained real symbol carries no interpretation
+                // in the model; completion makes Z3 answer with its default (0) instead of
+                // handing back the unevaluated RealExpr.
+                value = ReadRational(
+                    (RatNum)model.Eval(subEnv.Expr ?? throw new ArgumentException(
+                        $"A Rational member requires {nameof(subEnv)}.{nameof(subEnv.Expr)} to be non-null",
+                        nameof(subEnv)), completion: true),
+                    parameter.Name);
+            }
+            else if (IsCollection(parameterType))
             {
                 // Only a collection reads its member off the template, and only for the length:
                 // a solution never resizes a collection, so the length comes from the template's
@@ -1416,6 +1443,35 @@ public class Theorem
                 ? "Unsupported parameter type for " + symbolName + "."
                 : $"Unsupported array parameter type for {symbolName} and array element type {elementType.Name}."),
         };
+    }
+
+    /// <summary>
+    /// Reads a <see cref="Rational"/> symbol back from the exact fraction Z3 holds it as. The
+    /// constructor re-reduces, so a model like 2/4 materialises as 1/2.
+    /// </summary>
+    /// <param name="val">The model value of the symbol.</param>
+    /// <param name="name">The symbol's name, for the diagnostics.</param>
+    /// <returns>The exact rational.</returns>
+    /// <remarks>
+    /// Real symbols are unbounded, so a satisfiable theorem can still choose a fraction whose
+    /// numerator or denominator no <see cref="long"/> can hold (<c>t.X &gt; 1e30</c> is
+    /// satisfiable in reals). The Z3 read would then throw naming neither the symbol nor the
+    /// remedy; this throws <see cref="OverflowException"/> naming both (mirroring
+    /// <see cref="ReadNarrow"/> and <see cref="ToDateTime"/>).
+    /// </remarks>
+    /// <exception cref="OverflowException">The fraction does not fit two 64-bit integers.</exception>
+    private static Rational ReadRational(RatNum val, string name)
+    {
+        try
+        {
+            return new Rational(val.Numerator.Int64, val.Denominator.Int64);
+        }
+        catch (Z3Exception)
+        {
+            throw new OverflowException(
+                $"The value Z3 chose for the rational symbol {name} has a numerator or denominator outside the Int64 range. " +
+                "Bound the member (e.g. Where(t => t.X < 1e6)) to keep the model in range.");
+        }
     }
 
     /// <summary>
