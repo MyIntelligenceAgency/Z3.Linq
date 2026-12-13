@@ -88,6 +88,34 @@ de `Rational` doivent être prouvés à travers la voie générique avant toute 
 La PR fork #43 conserve la matrice datée du 2026-10-25 : elle n'est ni fusionnée dans cette
 branche ni écrasée ici.
 
+## G4 — clôture du 2026-12-13 : mesures sur la ligne fusionnée
+
+Les trois PRs fork #37, #38 et #40 ont été mesurées sur la ligne fusionnée, dans un worktree de
+sonde, avant tout geste sur le fork. La suite locale donne 471 tests / 0 échec / 0 ignoré sur la
+ligne seule (`75f63a7b`), et chaque ajout est mesuré sur l'état précédent :
+
+| état de la ligne fusionnée | tests | échecs | ignorés |
+|---|---|---|---|
+| `75f63a7b` seule | 471 | 0 | 0 |
+| + couverture de #37 (`ValueTupleTheoremTests.cs`) | 474 | 0 | 0 |
+| + couvertures de #37 et #38 | 476 | 0 | 0 |
+| + #37, #38 et #40 (capacité `Rational`) | 485 | 0 | 0 |
+| + #50 (conversion vers un type mappé) | 489 | 0 | 0 |
+
+Verdicts, tous de première main :
+
+| PR fork | Mesure | Geste |
+|---|---|---|
+| #37 ValueTuple | les trois tests de `ValueTupleTheoremTests` passent **sans** le hunk `Theorem.cs` (474/474) : le défaut est absorbé par l'amont | adopter amont ; la PR est réduite à son fichier de couverture, `Theorem.cs` n'est plus touché |
+| #38 types anonymes | la PR ne portait qu'un fichier de test ; ses deux tests passent sur la ligne fusionnée (476/476) | adopter amont ; la PR reste test-only |
+| #40 symbole `Rational` | le hunk s'applique sans conflit sur la ligne fusionnée et ses 9 tests `RationalMember_*` sont verts (485/485) ; l'amont n'a pas de type `Rational` | le support exact reste local ; aucune nouvelle PR amont pour le symbole |
+| #40 constante d'un type mappé | endjin#129 est OPEN et porte la correction atomique ; la PR fork #50 la cherry-pick (`62e1bb1`) et ajoute la garde `ExpressionVisitor.MentionsMappedTypeConversion` propre au fork ; la fusion de la ligne fusionnée dans #50 est automatique et `Theorem.cs` porte les deux côtés (489/489) | adopter amont par cherry-pick |
+| record positionnel | inchangé : endjin#127 (OPEN) porte la capacité et le témoin de modèle | pas de nouvelle PR amont dupliquée |
+
+Fusions : #37 (réduite à sa couverture), #38, #40 et #50 sont fusionnées dans le fork. Le
+`Theorem.cs` du fork porte désormais les deux côtés sans conflit ni résolution à la main : le
+refactor `MappedType` de #50 et les gardes `Rational` de #40.
+
 ## PRs amont ouvertes au 2026-11-25
 
 | PR | Sujet | Base |
